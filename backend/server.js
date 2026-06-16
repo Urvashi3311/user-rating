@@ -90,15 +90,30 @@ app.get('/api/admin/dashboard', async (req, res) => {
     }
 });
 
-// Get all stores
+// Get all stores with sorting
 app.get('/api/stores', async (req, res) => {
     try {
-        const result = await pool.query(`
-            SELECT s.*, COALESCE(AVG(r.rating), 0) as overall_rating
+        const { search, sortBy = 'name', sortOrder = 'ASC' } = req.query;
+        
+        let query = `
+            SELECT s.id, s.name, s.address, s.email,
+                   COALESCE(AVG(r.rating), 0) as overall_rating
             FROM stores s
             LEFT JOIN ratings r ON s.id = r.store_id
-            GROUP BY s.id
-        `);
+            WHERE 1=1
+        `;
+        let params = [];
+        let paramCount = 1;
+        
+        if (search) {
+            query += ` AND (s.name ILIKE $${paramCount} OR s.address ILIKE $${paramCount})`;
+            params.push(`%${search}%`);
+            paramCount++;
+        }
+        
+        query += ` GROUP BY s.id ORDER BY ${sortBy} ${sortOrder}`;
+        
+        const result = await pool.query(query, params);
         res.json(result.rows);
     } catch (error) {
         res.json([]);
@@ -178,25 +193,55 @@ app.get('/api/admin/stores', async (req, res) => {
 // Owner dashboard
 app.get('/api/owner/dashboard', async (req, res) => {
     const token = req.headers.authorization?.split(' ')[1];
+
     try {
         const decoded = jwt.verify(token, 'mysecretkey2024');
-        const store = await pool.query('SELECT * FROM stores WHERE owner_id = $1', [decoded.id]);
+
+        const store = await pool.query(
+            'SELECT * FROM stores WHERE owner_id = $1',
+            [decoded.id]
+        );
+
+        if (store.rows.length === 0) {
+            return res.json({
+                store_info: null,
+                ratings: [],
+                average_rating: 0
+            });
+        }
+
+        const storeId = store.rows[0].id;
+
         const ratings = await pool.query(`
-            SELECT r.*, u.name FROM ratings r 
-            JOIN users u ON r.user_id = u.id 
+            SELECT r.*, u.name
+            FROM ratings r
+            JOIN users u ON r.user_id = u.id
             WHERE r.store_id = $1
-        `, [store.rows[0]?.id]);
-        
+        `, [storeId]);
+
+        const avg = await pool.query(`
+            SELECT COALESCE(AVG(rating),0) AS average
+            FROM ratings
+            WHERE store_id = $1
+        `, [storeId]);
+
         res.json({
-            store_info: store.rows[0] || null,
+            store_info: store.rows[0],
             ratings: ratings.rows,
+            average_rating: Number(avg.rows[0].average)
+        });
+
+    } catch (error) {
+        console.error(error);
+        res.json({
+            store_info: null,
+            ratings: [],
             average_rating: 0
         });
-    } catch (error) {
-        res.json({ store_info: null, ratings: [], average_rating: 0 });
     }
 });
-// Get single user details - ADD THIS
+
+// Get single user details
 app.get('/api/admin/users/:id', async (req, res) => {
     try {
         const token = req.headers.authorization?.split(' ')[1];
@@ -204,7 +249,7 @@ app.get('/api/admin/users/:id', async (req, res) => {
             return res.status(401).json({ error: 'No token' });
         }
         
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'mysecretkey2024');
+        const decoded = jwt.verify(token, 'mysecretkey2024');
         if (decoded.role !== 'admin') {
             return res.status(403).json({ error: 'Admin only' });
         }

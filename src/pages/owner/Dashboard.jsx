@@ -15,6 +15,7 @@ const OwnerDashboard = () => {
     const loadDashboard = async () => {
         try {
             const response = await getOwnerDashboard();
+            console.log('Dashboard data:', response.data);
             setDashboardData(response.data);
         } catch (error) {
             toast.error('Failed to load dashboard data');
@@ -66,13 +67,13 @@ const OwnerDashboard = () => {
                 </div>
             </div>
 
-            {dashboardData && (
+            {dashboardData && dashboardData.store_info ? (
                 <>
                     <div style={styles.storeInfo}>
-                        <h3>Your Store: {dashboardData.store_info?.store_name}</h3>
-                        <p><strong>Address:</strong> {dashboardData.store_info?.store_address}</p>
+                        <h3>Your Store: {dashboardData.store_info.name}</h3>
+                        <p><strong>Address:</strong> {dashboardData.store_info.address}</p>
                         <div style={styles.averageRating}>
-                            <strong>Average Rating:</strong> {dashboardData.average_rating?.toFixed(1)} ★
+                            <strong>Average Rating:</strong> {dashboardData.average_rating?.toFixed(1) || '0.0'} ★
                         </div>
                     </div>
 
@@ -92,14 +93,14 @@ const OwnerDashboard = () => {
                                     <tbody>
                                         {dashboardData.ratings.map((rating, index) => (
                                             <tr key={index}>
-                                                <td>{rating.full_name}</td>
-                                                <td>{rating.email_id}</td>
+                                                <td>{rating.name || 'Unknown'}</td>
+                                                <td>{rating.email || 'No email'}</td>
                                                 <td>
                                                     <span style={styles.ratingBadge}>
-                                                        {rating.rating_value} ★
+                                                        {rating.rating} ★
                                                     </span>
                                                 </td>
-                                                <td>{new Date(rating.submitted_on).toLocaleDateString()}</td>
+                                                <td>{rating.created_at ? new Date(rating.created_at).toLocaleDateString() : 'N/A'}</td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -110,6 +111,11 @@ const OwnerDashboard = () => {
                         )}
                     </div>
                 </>
+            ) : (
+                <div style={styles.storeInfo}>
+                    <h3>No store assigned to this owner</h3>
+                    <p>Please contact admin to assign a store to your account.</p>
+                </div>
             )}
 
             {showPasswordModal && (
